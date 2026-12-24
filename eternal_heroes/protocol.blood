@@ -1,0 +1,151 @@
+namespace eternal_heroes
+
+// Packets between client and server. The NeoForge build's `Net` payloads, bit-packed with
+// `net.BitWriter`. Clients only ever say what they pressed; the server decides what happens.
+
+/// Client to server: keys, mouse and hero choice.
+pub const CHAN_INPUT: str = "ascendant:input"
+/// Server to client: hero, energy, cooldowns and the running power.
+pub const CHAN_STATE: str = "ascendant:state"
+/// Largest packet either side sends.
+pub const PACKET_MAX: u64 = 128u64
+
+/// What a client can tell the server.
+@derive(Copy, Eq)
+pub enum InputMsg {
+    /// Become roster hero `hero`, or nobody with `NO_HERO`.
+    Choose { hero: i32 }
+    /// An ability key (`KEY_Z` .. `KEY_G`) went down or up.
+    Key { key: u8, down: bool }
+    /// A mouse button (0 left, 1 right) went down or up while a power holds it.
+    Mouse { right: bool, down: bool }
+}
+
+priv const TAG_CHOOSE: u64 = 0u64
+priv const TAG_KEY: u64 = 1u64
+priv const TAG_MOUSE: u64 = 2u64
+
+/// Encodes one input message.
+pub fn encode_input(m: InputMsg) -> Vec<u8> {
+    let w: net.BitWriter = net.BitWriter.new()
+    match m {
+        .Choose { hero } => {
+            let _r: Result<(), net.NetError> = try { w.write_bits(TAG_CHOOSE, 2u8)? }
+            w.write_var_i32(hero)
+        }
+        .Key { key, down } => {
+            let _r: Result<(), net.NetError> = try {
+                w.write_bits(TAG_KEY, 2u8)?
+                w.write_bits(key.to_u64(), 3u8)?
+            }
+            w.write_bit(down)
+        }
+        .Mouse { right, down } => {
+            let _r: Result<(), net.NetError> = try { w.write_bits(TAG_MOUSE, 2u8)? }
+            w.write_bit(right)
+            w.write_bit(down)
+        }
+    }
+    w.finish()
+}
+
+/// Decodes one input message, refusing anything out of range.
+pub fn decode_input(raw: [u8]) -> InputMsg fails { net.NetError } {
+    let r: net.BitReader = net.BitReader.new(raw)
+    let tag: u64 = r.read_bits(2u8)?
+    if tag == TAG_CHOOSE {
+        let hero: i32 = r.read_var_i32()?
+        return .Choose { hero }
+    }
+    if tag == TAG_KEY {
+        let key: u64 = r.read_bits(3u8)?
+        let down: bool = r.read_bit()?
+        if key >= KEY_SLOTS.to_u64() {
+            fail net.NetError.BadMagic
+        }
+        return .Key { key: key.to_u8(), down }
+    }
+    if tag == TAG_MOUSE {
+        let right: bool = r.read_bit()?
+        let down: bool = r.read_bit()?
+        return .Mouse { right, down }
+    }
+    fail net.NetError.BadMagic
+}
+
+/// What the client needs to draw the HUD: `Net.Vitals` and `Net.SyncState` in one.
+@derive(Copy)
+pub struct StateMsg {
+    /// Roster index, or `NO_HERO`.
+    pub hero: i32
+    /// Energy, rounded to tenths.
+    pub energy: f32
+    /// Running slot, or `NO_SLOT`.
+    pub active_slot: i32
+    /// Ticks it has run.
+    pub active_ticks: u32
+    /// Toggles that are on.
+    pub toggles: u8
+    /// Cooldowns left.
+    pub cooldown: [u32; 6]
+    /// Cooldown lengths.
+    pub cooldown_max: [u32; 6]
+}
+
+/// A state message for nobody.
+pub fn StateMsg.empty() -> StateMsg {
+    StateMsg {
+        hero: NO_HERO
+        energy: 0.0f32
+        active_slot: NO_SLOT
+        active_ticks: 0u32
+        toggles: 0u8
+        cooldown: [0u32; 6]
+        cooldown_max: [0u32; 6]
+    }
+}
+
+/// The message describing `p`.
+pub fn state_of(p: PlayerHero) -> StateMsg {
+    StateMsg {
+        hero: p.hero
+        energy: p.energy
+        active_slot: p.active_slot
+        active_ticks: p.active_ticks
+        toggles: p.toggles
+        cooldown: p.cooldown
+        cooldown_max: p.cooldown_max
+    }
+}
+
+/// Encodes a state message.
+pub fn encode_state(m: StateMsg) -> Vec<u8> {
+    let w: net.BitWriter = net.BitWriter.new()
+    w.write_var_i32(m.hero)
+    let tenths: f32 = std.num.clamp(m.energy, 0.0f32, 10000.0f32) * 10.0f32
+    w.write_var_u32(std.f32.round(tenths).to_u32())
+    w.write_var_i32(m.active_slot)
+    w.write_var_u32(m.active_ticks)
+    w.write_var_u32(m.toggles.to_u32())
+    for i in 0..MAX_ABILITIES {
+        w.write_var_u32(m.cooldown[i])
+        w.write_var_u32(m.cooldown_max[i])
+    }
+    w.finish()
+}
+
+/// Decodes a state message.
+pub fn decode_state(raw: [u8]) -> StateMsg fails { net.NetError } {
+    let r: net.BitReader = net.BitReader.new(raw)
+    let m: StateMsg = StateMsg.empty()
+    m.hero = r.read_var_i32()?
+    m.energy = r.read_var_u32()?.to_f32() / 10.0f32
+    m.active_slot = r.read_var_i32()?
+    m.active_ticks = r.read_var_u32()?
+    m.toggles = (r.read_var_u32()? & 0xFFu32).to_u8()
+    for i in 0..MAX_ABILITIES {
+        m.cooldown[i] = r.read_var_u32()?
+        m.cooldown_max[i] = r.read_var_u32()?
+    }
+    m
+}

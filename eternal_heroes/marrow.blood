@@ -1,0 +1,10 @@
+Mod {
+    id: "ascendant"
+    name: "Eternal: Heroes"
+    version: "0.17.0"
+    side: .Both
+    mc: ["26.4.1"]
+    caps: [.Hud, .Input, .Net, .Render, .WorldRead, .WorldWrite]
+    hooks: [.Init, .Shutdown, .ServerTick, .ClientTick, .Hud2d, .NetC2s, .NetS2c, .PlayerJoin, .PlayerLeave, .WorldRenderInstanced]
+    deps: []
+}

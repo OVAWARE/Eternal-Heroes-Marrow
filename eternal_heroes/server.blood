@@ -1,0 +1,176 @@
+namespace eternal_heroes
+
+// Server side: one `PlayerHero` per connected player, input from clients, the engine's tick,
+// sounds, saving the chosen hero, and the state packets the HUD draws from.
+
+/// Most players the server tracks at once.
+pub const MAX_PLAYERS: u64 = 64u64
+/// Ticks between state packets (the NeoForge build sends `Vitals` every 2 ticks).
+pub const STATE_EVERY: u64 = 2u64
+/// Most input packets read per player per tick.
+pub const INPUT_PER_TICK: u32 = 32u32
+
+/// Every player's hero state on this server.
+pub struct ServerHeroes {
+    /// One entry per known player.
+    pub players: Vec<PlayerHero>
+    /// Server ticks seen.
+    pub ticks: u64
+}
+
+/// No players yet.
+pub fn ServerHeroes.new() -> ServerHeroes {
+    ServerHeroes { players: [], ticks: 0u64 }
+}
+
+/// Index of `player_id`'s state, adding a fresh one when they are new.
+pub fn ServerHeroes.index_of(mut s: ServerHeroes, player_id: u32) -> u64 {
+    for i in 0..s.players.len() {
+        if s.players[i].player_id == player_id {
+            return i
+        }
+    }
+    s.players.push(PlayerHero.new(player_id))
+    s.players.len() - 1u64
+}
+
+/// Forgets `player_id`.
+pub fn ServerHeroes.remove(mut s: ServerHeroes, player_id: u32) {
+    let keep: Vec<PlayerHero> = []
+    for p in move std.mem.take(mut s.players) {
+        if p.player_id != player_id {
+            keep.push(move p)
+        }
+    }
+    s.players = move keep
+}
+
+/// Save key holding `player_id`'s chosen hero.
+pub fn hero_save_key(player_id: u32) -> u64 {
+    marrow.channel_hash("ascendant:hero/${player_id}")
+}
+
+/// Applies one decoded input message from `player_id`. Returns the events it caused.
+pub fn apply_input(mut s: ServerHeroes, roster: [HeroDef], player_id: u32, m: InputMsg, mut events: Vec<PowerEvent>) {
+    let i: u64 = s.index_of(player_id)
+    match m {
+        .Choose { hero } => set_hero(mut s.players[i], roster, hero, mut events)
+        .Key { key, down } => {
+            let hi: i32 = s.players[i].hero
+            if hi >= 0i32 {
+                key_input(mut s.players[i], roster[hi.to_u64()], key, down, mut events)
+            }
+        }
+        // Mouse buttons only matter to powers that claim them (Heat Vision's blast and focus,
+        // throws): those effects wait on Marrow's entity and movement services.
+        .Mouse { .. } => {}
+    }
+}
+
+priv fn sound_for(h: HeroDef, ev: PowerEvent) -> str {
+    match ev {
+        .Started { slot } => {
+            let s: u64 = slot.to_u64()
+            if s < h.abilities.len() { h.abilities[s].sound.clone() } else { "" }
+        }
+        .Toggled { slot, .. } => {
+            let s: u64 = slot.to_u64()
+            if s < h.abilities.len() { h.abilities[s].sound.clone() } else { "" }
+        }
+        _ => ""
+    }
+}
+
+priv fn play_events(roster: [HeroDef], p: PlayerHero, events: [PowerEvent]) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if p.hero < 0i32 {
+        return
+    }
+    let h: HeroDef = roster[p.hero.to_u64()]
+    for ev in events {
+        let name: str = sound_for(h, ev)
+        if name.len() > 0u64 {
+            let pos: marrow.Vec3d = marrow.WorldRead.player_pos(p.player_id)
+            let dim: i32 = marrow.WorldRead.player_dim(p.player_id)
+            marrow.WorldWrite.play_sound(marrow.channel_hash(name), 0u64, dim, pos, 1.0f32, 1.0f32, 0u16)
+        }
+    }
+}
+
+priv fn save_hero(p: PlayerHero) needs { marrow.Save } {
+    let data: [u8; 1] = [(p.hero + 1i32).to_u8()]
+    let _ok: bool = marrow.Save.save_blob(hero_save_key(p.player_id), data)
+    marrow.Save.mark_dirty()
+}
+
+/// Restores a joining player's hero from the world save.
+pub fn restore_hero(mut s: ServerHeroes, roster: [HeroDef], player_id: u32) needs { marrow.Save } {
+    let buf: [u8; 1] = [0u8]
+    let n: i64 = marrow.Save.load_blob(hero_save_key(player_id), mut buf)
+    let i: u64 = s.index_of(player_id)
+    if n == 1i64 && buf[0u64] > 0u8 {
+        let events: Vec<PowerEvent> = []
+        set_hero(mut s.players[i], roster, buf[0u64].to_i32() - 1i32, mut events)
+    }
+}
+
+/// Reads every pending input packet and applies it.
+pub fn server_read_input(mut s: ServerHeroes, roster: [HeroDef]) needs { marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    let ch: u64 = marrow.channel_hash(CHAN_INPUT)
+    let buf: [u8; 128] = [0u8; 128]
+    let seen: u32 = 0u32
+    while seen < INPUT_PER_TICK * 4u32 {
+        let .Some((sender, len)) = marrow.Net.recv(ch, mut buf) else { break }
+        seen += 1u32
+        let n: u64 = len.to_u64()
+        if n == 0u64 || n > PACKET_MAX {
+            continue
+        }
+        let decoded: Result<InputMsg, net.NetError> = try decode_input(buf[0u64..n])
+        if decoded is .Ok(m) {
+            let events: Vec<PowerEvent> = []
+            apply_input(mut s, roster, sender, m, mut events)
+            let i: u64 = s.index_of(sender)
+            play_events(roster, s.players[i], events.view_of())
+            for ev in events {
+                if ev is .HeroChanged { .. } {
+                    save_hero(s.players[i])
+                }
+            }
+        }
+    }
+}
+
+/// One server tick: every connected player's powers, sounds and state packets.
+pub fn server_tick(mut s: ServerHeroes, roster: [HeroDef]) needs { marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    s.ticks += 1u64
+    let ids: [u32; 64] = [0u32; 64]
+    let count: u64 = std.num.min(marrow.WorldRead.player_list(mut ids).to_u64(), MAX_PLAYERS)
+    for k in 0..count {
+        let pid: u32 = ids[k]
+        let fresh: bool = !server_knows(s, pid)
+        if fresh {
+            restore_hero(mut s, roster, pid)
+        }
+        let i: u64 = s.index_of(pid)
+        let hi: i32 = s.players[i].hero
+        if hi >= 0i32 {
+            let events: Vec<PowerEvent> = []
+            tick_player(mut s.players[i], roster[hi.to_u64()], true, mut events)
+            play_events(roster, s.players[i], events.view_of())
+        }
+        if s.players[i].dirty || s.ticks % STATE_EVERY == 0u64 {
+            s.players[i].dirty = false
+            let pkt: Vec<u8> = encode_state(state_of(s.players[i]))
+            let _sent: bool = marrow.Net.send_player(pid, marrow.channel_hash(CHAN_STATE), pkt.view_of())
+        }
+    }
+}
+
+priv fn server_knows(s: ServerHeroes, pid: u32) -> bool {
+    for p in s.players {
+        if p.player_id == pid {
+            return true
+        }
+    }
+    false
+}

@@ -1,0 +1,127 @@
+namespace eternal_heroes
+
+// Marrow entry hooks. All state lives in one `std.hot` box anchored with
+// `marrow.Core.state_handle_get` / `state_handle_set`: the roster, the server's players and
+// the local client. In single player both halves share it.
+
+priv const BOX_TAG: u64 = 0x4153_4345_4E44_0001u64
+priv const BOX_GEN: u64 = 1u64
+
+/// Everything the mod keeps between hook calls.
+pub struct HeroesBox {
+    /// Layout tag.
+    pub tag: u64
+    /// Layout generation.
+    pub generation: u64
+    /// Every hero.
+    pub roster: Vec<HeroDef>
+    /// Server half.
+    pub server: ServerHeroes
+    /// Client half.
+    pub client: ClientHeroes
+}
+
+/// A fresh box.
+pub fn HeroesBox.new() -> HeroesBox {
+    HeroesBox {
+        tag: BOX_TAG
+        generation: BOX_GEN
+        roster: roster()
+        server: ServerHeroes.new()
+        client: ClientHeroes.new()
+    }
+}
+
+priv fn box_valid(b: HeroesBox) -> bool {
+    b.tag == BOX_TAG && b.generation == BOX_GEN && b.roster.len() > 0u64
+}
+
+/// Creates the state box.
+pub fn on_init() needs { marrow.Core } {
+    if marrow.state_claim<HeroesBox>(|| HeroesBox.new()) is .Some(lease) {
+        if !box_valid(lease.value) {
+            lease.value = HeroesBox.new()
+        }
+        marrow.state_release<HeroesBox>(move lease)
+    }
+    marrow.Core.log(marrow.LogLevel.Info, "ascendant: 14 heroes ready")
+}
+
+/// Drops the state box.
+pub fn on_shutdown() needs { marrow.Core } {
+    marrow.state_drop<HeroesBox>()
+}
+
+/// Server tick: input, powers, sounds, state packets.
+pub fn on_server_tick() -> u64 needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    let .Some(lease) = marrow.state_claim<HeroesBox>(|| HeroesBox.new()) else { return 0u64 }
+    if !box_valid(lease.value) {
+        lease.value = HeroesBox.new()
+    }
+    server_read_input(mut lease.value.server, lease.value.roster.view_of())
+    server_tick(mut lease.value.server, lease.value.roster.view_of())
+    let n: u64 = lease.value.server.players.len()
+    marrow.state_release<HeroesBox>(move lease)
+    n
+}
+
+/// Input packets also arrive between ticks.
+pub fn on_net_c2s() -> u32 needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    let .Some(lease) = marrow.state_claim<HeroesBox>(|| HeroesBox.new()) else { return 0u32 }
+    server_read_input(mut lease.value.server, lease.value.roster.view_of())
+    marrow.state_release<HeroesBox>(move lease)
+    1u32
+}
+
+/// A player joined: bring back the hero they had.
+pub fn on_player_join() -> bool needs { marrow.Core, marrow.Save } {
+    let pid: u32 = marrow.Core.event_context().player_id
+    let .Some(lease) = marrow.state_claim<HeroesBox>(|| HeroesBox.new()) else { return false }
+    restore_hero(mut lease.value.server, lease.value.roster.view_of(), pid)
+    marrow.state_release<HeroesBox>(move lease)
+    true
+}
+
+/// A player left: forget their runtime state (their choice stays saved).
+pub fn on_player_leave() -> bool needs { marrow.Core } {
+    let pid: u32 = marrow.Core.event_context().player_id
+    let .Some(lease) = marrow.state_claim<HeroesBox>(|| HeroesBox.new()) else { return false }
+    lease.value.server.remove(pid)
+    marrow.state_release<HeroesBox>(move lease)
+    true
+}
+
+/// Client tick: keys, the menu and the server's state.
+pub fn on_client_tick() -> bool needs { marrow.Core, marrow.Input, marrow.Net, marrow.Ui } {
+    let .Some(lease) = marrow.state_claim<HeroesBox>(|| HeroesBox.new()) else { return false }
+    client_tick(mut lease.value.client, lease.value.roster.view_of())
+    marrow.state_release<HeroesBox>(move lease)
+    true
+}
+
+/// State packets also arrive between ticks.
+pub fn on_net_s2c() -> u32 needs { marrow.Core, marrow.Net } {
+    let .Some(lease) = marrow.state_claim<HeroesBox>(|| HeroesBox.new()) else { return 0u32 }
+    client_read_state(mut lease.value.client)
+    marrow.state_release<HeroesBox>(move lease)
+    1u32
+}
+
+/// The HUD and the roster menu.
+pub fn on_hud_2d() needs { marrow.Core, marrow.Ui, marrow.Net } {
+    let .Some(lease) = marrow.state_claim<HeroesBox>(|| HeroesBox.new()) else { return }
+    draw_hud(lease.value.client, lease.value.roster.view_of())
+    let picked: Option<i32> = draw_menu(mut lease.value.client, lease.value.roster.view_of())
+    marrow.state_release<HeroesBox>(move lease)
+    if picked is .Some(idx) {
+        choose_hero(idx)
+    }
+}
+
+/// Beam powers.
+pub fn on_world_render_instanced() -> u32 needs { marrow.Core, marrow.Gpu, marrow.WorldRead } {
+    let .Some(lease) = marrow.state_claim<HeroesBox>(|| HeroesBox.new()) else { return 0u32 }
+    let n: u32 = draw_beams(lease.value.client, lease.value.roster.view_of())
+    marrow.state_release<HeroesBox>(move lease)
+    n
+}
