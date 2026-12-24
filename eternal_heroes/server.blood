@@ -147,11 +147,13 @@ pub fn server_tick(mut s: ServerHeroes, roster: [HeroDef]) needs { marrow.Net, m
     let count: u64 = std.num.min(marrow.WorldRead.player_list(mut ids).to_u64(), MAX_PLAYERS)
     for k in 0..count {
         let pid: u32 = ids[k]
-        let fresh: bool = !server_knows(s, pid)
-        if fresh {
+        if !server_knows(s, pid) {
             restore_hero(mut s, roster, pid)
         }
-        let i: u64 = s.index_of(pid)
+    }
+    // Player join/leave hooks also maintain this list on hosts without a live player mirror.
+    for i in 0..s.players.len() {
+        let pid: u32 = s.players[i].player_id
         let hi: i32 = s.players[i].hero
         if hi >= 0i32 {
             let events: Vec<PowerEvent> = []
