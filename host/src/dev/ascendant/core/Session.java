@@ -56,6 +56,7 @@ public final class Session {
         if (resources != server.getResourceManager()) {
             resources = server.getResourceManager();
             HeroPacks.reload(server.getResourceManager());
+            for (var player : online.values()) data(player).told=null;
         }
         online.values().removeIf(p -> {
             if (server.getPlayerList().getPlayer(p.getUUID()) == p) return false;
@@ -71,6 +72,15 @@ public final class Session {
             Combat.tickLaunched(level);
             dev.ascendant.hero.sans.Sans.drain(level);
         }
+    }
+    public static boolean fast(Player p) { return data(p).flight.fast(); }
+    private static boolean pinned(Entity e) {
+        return Grab.pinned(e) || e instanceof Player p && (p.noPhysics || data(p).flight==FlightMode.RUN);
+    }
+    public static boolean ignorePush(Entity a,Entity b) { return pinned(a) || pinned(b); }
+    public static boolean ownFlower(Entity e,Entity other) {
+        return other instanceof dev.ascendant.entity.BloomStep step && e instanceof Player p && step.runner()==p.getId()
+                && (data(p).flight==FlightMode.BOOST || p.level().isClientSide() && HeroFlight.dash!=null);
     }
     public static boolean flying(Entity e) { return e instanceof Player p && (data(p).flight != FlightMode.NONE || dev.ascendant.entity.BloomStep.under(p)); }
     public static boolean freeze(Entity e) {

@@ -21,7 +21,9 @@ NATIVE = LIB / {'Windows':'marrow.dll','Darwin':'libmarrow.dylib','Linux':'libma
 
 
 def run(*args, cwd=ROOT):
-    subprocess.run(list(map(str,args)),cwd=cwd,check=True)
+    result = subprocess.run(list(map(str,args)),cwd=cwd)
+    if result.returncode:
+        raise SystemExit(f"{args[0]} exited with status {result.returncode}")
 
 
 def fetch(spec):

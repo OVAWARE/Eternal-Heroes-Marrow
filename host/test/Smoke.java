@@ -12,12 +12,19 @@ public class Smoke {
         if (pack.getResource(true,"minecraft","damage_type/ascendant/impact.json")==null || pack.getResource(false,"ascendant","textures/hero/paragon/suit.png")==null) throw new AssertionError("Missing damage types or suits");
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        for (String name : List.of("net.minecraft.client.Minecraft","net.minecraft.client.model.player.PlayerModel","net.minecraft.client.renderer.entity.player.AvatarRenderer","net.minecraft.client.renderer.entity.EntityRenderers","net.minecraft.server.level.ServerLevel","net.minecraft.world.entity.LivingEntity","net.minecraft.world.entity.Mob","net.minecraft.world.entity.player.Player","net.minecraft.server.network.ServerGamePacketListenerImpl")) Class.forName(name,false,Smoke.class.getClassLoader()).getDeclaredMethods();
+        dev.ascendant.HostAgent.verifyHooks();
         Set<Ability> abilities = new HashSet<>();
         int strikes = 0;
         for (Hero hero : Heroes.all()) {
             if (hero.keys().length!=hero.abilities().size()) throw new AssertionError(hero.id());
-            System.out.println("ROSTER "+hero.id()+" "+Integer.toHexString(hero.primary())+" "+hero.abilities().stream().map(Ability::id).collect(java.util.stream.Collectors.joining(" ")));
+            for (String asset:List.of("portrait","suit","suit_slim")) {
+                if (pack.getResource(false,"ascendant","textures/hero/"+hero.id()+"/"+asset+".png")==null)
+                    throw new AssertionError(hero.id()+" "+asset);
+            }
+            for (Ability a:hero.abilities()) {
+                if (pack.getResource(false,"ascendant",a.icon().getPath())==null)
+                    throw new AssertionError(a.icon());
+            }
             abilities.addAll(hero.abilities());
             strikes+=hero.combo().size();
             for (var strike:hero.combo()) if (dev.ascendant.client.anim.Clips.get(strike.clip())==null) throw new AssertionError(strike.clip());
@@ -25,7 +32,26 @@ public class Smoke {
             d.setHero(hero);
             if (d.hero()!=hero || d.energy!=hero.maxEnergy()) throw new AssertionError(hero.id());
         }
-        if (Heroes.all().size()!=15 || abilities.size()!=86 || ModRegistry.types.size()<50) throw new AssertionError(abilities.size()+" abilities");
+        if (Heroes.all().size()!=15 || abilities.size()!=86 || strikes!=82 || ModRegistry.types.size()!=56) throw new AssertionError(abilities.size()+" abilities");
+        for (var field:Combat.class.getFields()) {
+            if (field.getType()==net.minecraft.resources.ResourceKey.class) {
+                var id=((net.minecraft.resources.ResourceKey<?>)field.get(null)).identifier();
+                if (pack.getResource(true,id.getNamespace(),"damage_type/"+id.getPath()+".json")==null)
+                    throw new AssertionError("Missing damage type "+id);
+            }
+        }
+        var hero = Heroes.LIMITLESS;
+        var blue = hero.ability(0);
+        var red = hero.ability(1);
+        if (blue.fuse(red)!=hero.ability(2) || red.fuse(blue)!=hero.ability(2)) throw new AssertionError("Hollow Purple");
+        var state = new HeroData();
+        state.chosen=hero;
+        state.plain.add("limitless");
+        state.unlocked.add("paragon");
+        var ops=com.mojang.serialization.JsonOps.INSTANCE;
+        var restored=HeroData.CODEC.parse(ops,HeroData.CODEC.encodeStart(ops,state).getOrThrow()).getOrThrow();
+        if (restored.chosen!=hero || !restored.plain.equals(state.plain) || !restored.unlocked.equals(state.unlocked))
+            throw new AssertionError("Player persistence");
         ModRegistry.types.forEach((name,type)->{
             if (!BuiltInRegistries.ENTITY_TYPE.getKey(type).toString().equals("ascendant:"+name)) throw new AssertionError(name);
         });

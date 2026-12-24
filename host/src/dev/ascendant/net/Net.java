@@ -63,6 +63,24 @@ public final class Net {
         return true;
     }
     public static int index(Hero h) { return h==null ? 0 : Heroes.all().indexOf(h)+1; }
+    public static void roster(ServerPlayer p) {
+        if (p.connection==null) return;
+        HeroData d=HeroData.get(p);
+        ByteBuffer b=ByteBuffer.allocate(15*256+13).putInt(MAGIC).put((byte)3).putLong(0);
+        int hidden=0, locked=0;
+        for (Hero hero:Heroes.all()) {
+            var rule=dev.ascendant.data.HeroPacks.rules(hero);
+            if (!dev.ascendant.data.Grants.available(d,hero)) {
+                locked |= 1<<index(hero);
+                if (rule.menu()==dev.ascendant.data.HeroRules.Menu.HIDDEN) hidden |= 1<<index(hero);
+            }
+            byte[] name=rule.group().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            int n=Math.min(255,name.length);
+            b.put((byte)n).put(name,0,n);
+        }
+        b.putInt(5,hidden).putInt(9,locked);
+        p.connection.send(new ClientboundCustomPayloadPacket(packet(b)));
+    }
     public static void syncState(ServerPlayer p) {
         HeroData d=HeroData.get(p);
         ByteBuffer b=ByteBuffer.allocate(128).putInt(MAGIC).put((byte)1).putInt(p.getId());

@@ -17,9 +17,13 @@ import java.nio.ByteBuffer;
 import java.util.*;
 
 public final class Controls {
-    private static final int[] KEYS = {'Z','X','C','R','G'};
     private static final boolean[] pressed = new boolean[6], mouse = new boolean[2], keys = new boolean[350];
-    private static int cursor, plain;
+    private static int cursor, hiddenMask, lockedMask;
+    static int plain;
+    private static final String[] groups=new String[16];
+    static String group(Hero h) { return Objects.requireNonNullElse(groups[Net.index(h)],"other"); }
+    static boolean hidden(Hero h) { return (hiddenMask & (1<<Net.index(h)))!=0; }
+    static boolean locked(Hero h) { return (lockedMask & (1<<Net.index(h)))!=0; }
     private static boolean menu;
     private static Player last;
 
@@ -49,6 +53,17 @@ public final class Controls {
         if (op==2 && b.remaining()>4 && b.remaining()<=100) mc.execute(() -> {
             if (mc.level!=null && mc.level.getEntity(b.getInt()) instanceof Player p)
                 Animations.play(p,java.nio.charset.StandardCharsets.UTF_8.decode(b).toString());
+        });
+        if (op==3 && b.remaining()>=23) mc.execute(() -> {
+            hiddenMask=b.getInt();
+            lockedMask=b.getInt();
+            for (int i=1;i<=15 && b.hasRemaining();i++) {
+                int length=Byte.toUnsignedInt(b.get());
+                if (length>b.remaining()) return;
+                byte[] bytes=new byte[length];
+                b.get(bytes);
+                groups[i]=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
+            }
         });
         return true;
     }
@@ -105,7 +120,7 @@ public final class Controls {
         var mc=Minecraft.getInstance();
         if (menu || claimed(false)) return true;
         if (mc.player==null || mc.player.isSpectator() || HeroData.get(mc.player).hero()==null || !mc.player.getMainHandItem().isEmpty()
-            || mc.hitResult!=null && mc.hitResult.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK) return false;
+            || LockOn.target()==null && mc.hitResult!=null && mc.hitResult.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK) return false;
         Melee.attack(mc.player);
         return true;
     }
@@ -120,20 +135,29 @@ public final class Controls {
             Arrays.fill(pressed,false);
             Arrays.fill(mouse,false);
         }
+        ClientHero.tickAll(mc.level);
         if (p==null || Mc264Adapter.active()==null) return;
         Animations.tick();
         HeroData d=HeroData.get(p);
         Hero h=d.hero();
         boolean free=mc.gui.screen()==null && mc.isWindowActive();
-        if (free && edge('H')) { menu=!menu; cursor=Net.index(h); }
+        if (free && Bindings.SELECT.consumeClick()) {
+            if (!menu && !mc.hasShiftDown()) {
+                mc.gui.setScreen(new Roster(h));
+                free=false;
+            } else {
+                menu=!menu;
+                cursor=Net.index(h);
+            }
+        }
         if (menu && free) {
-            int step=(edge(262)?1:0)-(edge(263)?1:0)+(edge(264)?4:0)-(edge(265)?4:0);
+            int step=(edge(InputConstants.KEY_RIGHT)?1:0)-(edge(InputConstants.KEY_LEFT)?1:0)+(edge(InputConstants.KEY_DOWN)?4:0)-(edge(InputConstants.KEY_UP)?4:0);
             cursor=Math.floorMod(cursor+step,16);
-            if (edge('K') && cursor!=0) Net.send(8,cursor,(plain&(1<<cursor))==0?0:1);
-            if (edge(257)) { Net.send(1,cursor,0); menu=false; }
+            if (edge(InputConstants.KEY_K) && cursor!=0) Net.send(8,cursor,(plain&(1<<cursor))==0?0:1);
+            if (edge(InputConstants.KEY_RETURN)) { Net.send(1,cursor,0); menu=false; }
         }
         boolean play=free && !menu && h!=null;
-        if (play && edge('V')) LockOn.toggle(p);
+        if (Bindings.LOCK.consumeClick() && play) LockOn.toggle(p);
         if (h!=null) {
             Melee.tick(p);
             LockOn.tick(p);
@@ -141,11 +165,12 @@ public final class Controls {
             FloweryMoves.tick(p);
             WeaverMoves.tick(p);
             KnightMoves.tick(p);
+            HeroFlight.carrying=d.held!=null;
             FlightControls.afterTick(p);
             FlightControls.onInput(p);
             for(int i=0;i<h.keys().length;i++) {
                 int key=h.keys()[i];
-                boolean down=play && key>=0 && InputConstants.isKeyDown(KEYS[key]);
+                boolean down=play && key>=0 && Bindings.POWER[key].isDown();
                 if (pressed[i]!=down) Net.send(2,i,down?1:-d.activeTicks-1);
                 pressed[i]=down;
             }
@@ -167,6 +192,6 @@ public final class Controls {
         hud[12]=(byte)(d.infinity?1:0);
         if (d.isActive(dev.ascendant.hero.frisk.FriskAbilities.FIGHT))
             hud[13]=(byte)(1+Math.clamp((int)(dev.ascendant.hero.frisk.FriskAbilities.bar(d.weapon,d.activeTicks)*100),0,100));
-        Mc264Adapter.active().runtime().pushNetS2c("ascendant:hud",hud,0,hud.length);
+        WorldEffects.publish(mc,hud);
     }
 }

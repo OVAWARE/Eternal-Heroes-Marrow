@@ -21,3 +21,19 @@ test "roster_and_vitals" {
     assert more
     marrow.sim_close(move s)
 }
+
+test "beam_batch" {
+    let s: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = marrow.sim_new()
+    let packet: [u8;70] = [0u8;70]
+    packet[50]=0x40u8
+    packet[62]=0x3eu8
+    packet[66]=0xffu8
+    packet[69]=0xffu8
+    marrow.sim_push_packet(s,marrow.channel_hash("ascendant:hud"),0u32,packet)
+    provide { marrow.SimHost(s) } {
+        assert on_client_tick()==1u64
+        assert on_world_render_instanced()==1u32
+        on_shutdown()
+    }
+    marrow.sim_close(move s)
+}

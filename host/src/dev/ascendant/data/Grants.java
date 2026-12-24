@@ -104,6 +104,7 @@ public final class Grants {
         Net.Access now = new Net.Access(open, Set.copyOf(d.plain), name, d.source != null && d.source.source().costume().isPresent());
         if (now.equals(d.told)) return;
         d.told = now;
+        Net.roster(p);
         Net.syncState(p);
     }
 }

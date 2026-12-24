@@ -39,17 +39,21 @@ public final class Animations {
             players.get(p).stop(holds.get(before.id()));
         if (after!=null && holds.containsKey(after.id())) play(p,holds.get(after.id()));
     }
-    public static void apply(PlayerModel model, AvatarRenderState state) {
+    private static boolean pose(AvatarRenderState state) {
         var world=Minecraft.getInstance().level;
-        if (world==null || !(world.getEntity(state.id) instanceof Player p)) return;
+        if (world==null || !(world.getEntity(state.id) instanceof Player p)) return false;
         HeroData d=HeroData.get(p);
-        if (d.hero()==null) return;
-        base.clear();
-        if (d.flight==FlightMode.HOVER) base.arms(-8,14,0,0,0).rLeg(15,4,0).lLeg(-10,5,0);
-        if (d.flight==FlightMode.BOOST) base.rArm(170,5,0,0,0).lArm(-18,6,0,0,0).rLeg(-12,2,0).lLeg(-6,2,0);
-        if (d.flight==FlightMode.RUN) base.torso(24,0,0).head(-16,0,0);
+        if (d.hero()==null) return false;
+        float partial=state.ageInTicks%1;
+        Locomotion.pose(ClientHero.of(p),partial,base);
         Animator animator=players.get(p);
-        if (animator!=null) base.over(animator.action(false,state.ageInTicks%1,action),1);
-        PoseApplier.apply(model,base);
+        if (animator!=null) base.over(animator.action(false,partial,action),1);
+        return true;
+    }
+    public static void apply(PlayerModel model, AvatarRenderState state) {
+        if (pose(state)) PoseApplier.apply(model,base);
+    }
+    public static void root(AvatarRenderState state,com.mojang.blaze3d.vertex.PoseStack stack) {
+        if (pose(state)) PoseApplier.root(stack,base);
     }
 }

@@ -1,0 +1,44 @@
+namespace ascendant
+
+// Big-endian wire layout from WorldEffects. Convert from a local double-precision
+// origin to the current frame camera before submitting the additive beam batch.
+priv fn scalar(data: [u8], at: u64) -> f32 {
+    std.f32.from_bits(std.bytes.load_u32_be(data,at))
+}
+
+priv fn point(data: [u8], at: u64, base: [f32;3]) -> [f32;3] {
+    [base[0]+scalar(data,at), base[1]+scalar(data,at+4u64), base[2]+scalar(data,at+8u64)]
+}
+
+pub fn on_world_render_instanced() -> u32 needs { marrow.Core, marrow.Gpu } {
+    let .Some(lease) = marrow.state_claim<Hud>(|| Hud {}) else { return 0u32 }
+    defer marrow.state_release<Hud>(move lease)
+    if lease.value.age>2u32 || lease.value.length<70u64 { return 0u32 }
+    let data: [u8;3110] = lease.value.data
+    let cam: marrow.CameraPose = marrow.Gpu.camera_pose()
+    let base: [f32;3] = [
+        (std.f64.from_bits(std.bytes.load_u64_be(data,14u64))-cam.x).to_f32(),
+        (std.f64.from_bits(std.bytes.load_u64_be(data,22u64))-cam.y).to_f32(),
+        (std.f64.from_bits(std.bytes.load_u64_be(data,30u64))-cam.z).to_f32()
+    ]
+    let beams: Vec<marrow.BeamSegment> = Vec.with_capacity<marrow.BeamSegment>(96u64)
+    let at: u64 = 38u64
+    while at+32u64 <= lease.value.length {
+        let color: u32 = std.bytes.load_u32_be(data,at+28u64)
+        let width: f32 = scalar(data,at+24u64)
+        if width>0.0f32 && width<8.0f32 {
+            beams.push(marrow.BeamSegment {
+                rel_start: point(data,at,base)
+                rel_end: point(data,at+12u64,base)
+                width
+                glow_or_dash: 1.5f32
+                rgba_start: color
+                rgba_end: color
+                uv_flags: [0u16,0u16,0u16,0u16]
+            })
+        }
+        at += 32u64
+    }
+    if beams.len()>0u64 { marrow.Gpu.beam_draw(beams.view_of(),true) }
+    beams.len().to_u32()
+}

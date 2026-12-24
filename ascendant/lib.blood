@@ -4,7 +4,8 @@ namespace ascendant
 // Hero, menu cursor (+1), energy, active slot (+1), costume, six cooldown
 // percentages, target lock, Infinity, and Frisk's Fight meter (+1).
 priv struct Hud {
-    data: [u8; 14] = [0u8; 14]
+    data: [u8; 3110] = [0u8; 3110]
+    length: u64 = 0u64
     age: u32 = 20u32
 }
 
@@ -12,13 +13,14 @@ pub fn on_client_tick() -> u64 needs { marrow.Core, marrow.Net } {
     let .Some(lease) = marrow.state_claim<Hud>(|| Hud {}) else { return 0u64 }
     defer marrow.state_release<Hud>(move lease)
     if lease.value.age < 20u32 { lease.value.age += 1u32 }
-    let buf: [u8; 14] = [0u8; 14]
+    let buf: [u8; 3110] = [0u8; 3110]
     let n: u64 = 0u64
     while n < 8u64 {
         let .Some((_, size)) = marrow.Net.recv(marrow.channel_hash("ascendant:hud"), mut buf) else { break }
         n += 1u64
-        if size == 14u32 && buf[0] <= 15u8 && buf[1] <= 16u8 && buf[2] <= 100u8 {
+        if (size == 14u32 || (size >= 38u32 && size <= 3110u32 && (size-38u32)%32u32==0u32)) && buf[0] <= 15u8 && buf[1] <= 16u8 && buf[2] <= 100u8 {
             lease.value.data = buf
+            lease.value.length = size.to_u64()
             lease.value.age = 0u32
         }
     }
@@ -77,7 +79,7 @@ pub fn on_hud_2d() needs { marrow.Core, marrow.Ui } {
     let .Some(lease) = marrow.state_claim<Hud>(|| Hud {}) else { return }
     defer marrow.state_release<Hud>(move lease)
     if lease.value.age >= 20u32 { return }
-    let d: [u8;14] = lease.value.data
+    let d: [u8;3110] = lease.value.data
     let (w,h) = marrow.Ui.viewport()
     if d[1] > 0u8 {
         roster(w,h,d[1]-1u8,d[4]!=0u8)

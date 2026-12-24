@@ -15,6 +15,17 @@ public final class HostAgent implements ClassFileTransformer {
     private static final String SESSION = "core.Session", CLIENT = "client.Controls";
     private static final Map<String,Map<String,CodeTransform>> hooks = new HashMap<>();
 
+    private static final Set<String> applied=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    public static void verifyHooks() throws ClassNotFoundException {
+        for (var owner:hooks.entrySet()) {
+            Class.forName(owner.getKey().replace('/','.'),false,HostAgent.class.getClassLoader()).getDeclaredMethods();
+            for (String method:owner.getValue().keySet()) {
+                String key=owner.getKey()+"."+method;
+                if (!applied.contains(key)) throw new AssertionError("Missing hook "+key);
+            }
+        }
+        System.out.println("Verified "+applied.size()+" host hooks");
+    }
     private static void call(CodeBuilder b, String owner, String name, String descriptor) {
         b.invokestatic(ClassDesc.of("dev.ascendant."+owner), name, MethodTypeDesc.ofDescriptor(descriptor));
     }
@@ -34,6 +45,8 @@ public final class HostAgent implements ClassFileTransformer {
         end(ENTITY+"EntityTypes","<clinit>",b->call(b,"core.ModRegistry","register","()V"));
         end(MC+"client/renderer/entity/EntityRenderers","bootstrap",b->
             call(b.aload(0),CLIENT,"renderers","(Lnet/minecraft/core/WritableRegistry;)V"));
+        end(MC+"client/renderer/entity/player/AvatarRenderer","setupRotations",b->
+            call(b.aload(1).aload(2),"client.Animations","root","(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;)V"));
         end(MC+"client/model/player/PlayerModel","setupAnim",b->
             call(b.aload(0).aload(1),"client.Animations","apply","(Lnet/minecraft/client/model/player/PlayerModel;Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V"));
         end(MC+"client/renderer/entity/player/AvatarRenderer","extractRenderState",b->
@@ -50,6 +63,25 @@ public final class HostAgent implements ClassFileTransformer {
         start(ADAPTER,"onClientCustomPayload",b->{
             call(b.aload(1),CLIENT,"receive","(Lnet/minecraft/network/protocol/common/ClientboundCustomPayloadPacket;)Z");
             b.ifThen(x->x.iconst_1().ireturn());
+        });
+        hooks.computeIfAbsent(MC+"client/Options",k->new HashMap<>()).put("<init>",(b,e)->{
+            if (e instanceof java.lang.classfile.instruction.FieldInstruction field
+                    && field.opcode()==Opcode.PUTFIELD && field.name().equalsString("keyMappings")) {
+                call(b,"client.Bindings","append","([Lnet/minecraft/client/KeyMapping;)[Lnet/minecraft/client/KeyMapping;");
+            }
+            b.with(e);
+        });
+        start(ENTITY+"item/ItemEntity","playerTouch",b->{
+            call(b.aload(1),SESSION,"fast","(Lnet/minecraft/world/entity/player/Player;)Z");
+            b.ifThen(x->x.return_());
+        });
+        start(ENTITY+"Entity","push",b->{
+            call(b.aload(0).aload(1),SESSION,"ignorePush","(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;)Z");
+            b.ifThen(x->x.return_());
+        });
+        start(ENTITY+"Entity","canCollideWith",b->{
+            call(b.aload(0).aload(1),SESSION,"ownFlower","(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;)Z");
+            b.ifThen(x->x.iconst_0().ireturn());
         });
         start(MC+"client/Minecraft","startAttack",b->{
             call(b,CLIENT,"attack","()Z");
@@ -96,15 +128,20 @@ public final class HostAgent implements ClassFileTransformer {
         if (methods==null) return null;
         var api=ClassFile.of();
         var model=api.parse(bytes);
-        return api.transformClass(model,(builder,element)->{
+        Set<String> changed=new HashSet<>();
+        byte[] result=api.transformClass(model,(builder,element)->{
             if (element instanceof MethodModel m && !m.flags().has(java.lang.reflect.AccessFlag.BRIDGE)) {
                 var edit=methods.get(m.methodName().stringValue());
+                if (m.methodName().equalsString("push") && !m.methodType().equalsString("(Lnet/minecraft/world/entity/Entity;)V")) edit=null;
                 if (edit!=null) {
+                    changed.add(name+"."+m.methodName().stringValue());
                     builder.transformMethod(m, MethodTransform.transformingCode(edit));
                     return;
                 }
             }
             builder.with(element);
         });
+        applied.addAll(changed);
+        return result;
     }
 }
