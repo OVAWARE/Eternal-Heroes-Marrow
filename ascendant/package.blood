@@ -1,0 +1,8 @@
+Package {
+    name: "ascendant"
+    caps: []
+    unloaded: ["marrow.blood"]
+    deps: [
+        Dep { name: "marrow", caps: [] },
+    ]
+}

@@ -1,0 +1,172 @@
+package dev.ascendant.client;
+
+import com.marrow.mc264.*;
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.ascendant.Ascendant;
+import dev.ascendant.core.*;
+import dev.ascendant.net.Net;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.*;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.core.*;
+import net.minecraft.network.protocol.common.*;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.*;
+import net.minecraft.world.item.ItemStack;
+import java.nio.ByteBuffer;
+import java.util.*;
+
+public final class Controls {
+    private static final int[] KEYS = {'Z','X','C','R','G'};
+    private static final boolean[] pressed = new boolean[6], mouse = new boolean[2], keys = new boolean[350];
+    private static int cursor, plain;
+    private static boolean menu;
+    private static Player last;
+
+    public static void renderers(WritableRegistry<EntityRendererProvider<?>> registry) {
+        ModRegistry.types.forEach((name,type) -> Registry.register(registry, Ascendant.id(name), NoopRenderer::new));
+    }
+    public static void costume(Object entity, AvatarRenderState state) {
+        if (!(entity instanceof Player p)) return;
+        HeroData d = HeroData.get(p);
+        if (d.hero()==null || !d.costume) return;
+        var skin = state.skin;
+        var path = Ascendant.id("hero/"+d.heroId()+"/suit"+(skin.model()==PlayerModelType.SLIM?"_slim":""));
+        state.skin = PlayerSkin.insecure(new ClientAsset.ResourceTexture(path),null,null,skin.model());
+        state.showCape = false;
+        state.headEquipment = state.chestEquipment = state.legsEquipment = state.feetEquipment = ItemStack.EMPTY;
+    }
+    public static void send(MarrowPayload mp) {
+        var c = Minecraft.getInstance().getConnection();
+        if (c!=null) c.send(new ServerboundCustomPayloadPacket(mp));
+    }
+    public static boolean receive(ClientboundCustomPayloadPacket payload) {
+        var b = Net.read(payload.payload());
+        if (b==null) return false;
+        Minecraft mc = Minecraft.getInstance();
+        int op=b.get();
+        if (op==1 && b.remaining()==104) mc.execute(() -> update(mc,b));
+        if (op==2 && b.remaining()>4 && b.remaining()<=100) mc.execute(() -> {
+            if (mc.level!=null && mc.level.getEntity(b.getInt()) instanceof Player p)
+                Animations.play(p,java.nio.charset.StandardCharsets.UTF_8.decode(b).toString());
+        });
+        return true;
+    }
+    private static void update(Minecraft mc, ByteBuffer b) {
+        if (mc.level==null || !(mc.level.getEntity(b.getInt()) instanceof Player p)) return;
+        HeroData d=HeroData.get(p);
+        int id = b.get();
+        if (id<0 || id>Heroes.all().size()) return;
+        Ability before=d.activeAbility();
+        d.setHero(id==0?null:Heroes.all().get(id-1));
+        d.flight=FlightMode.byId(b.get());
+        d.activeSlot=b.get();
+        d.activeTicks=b.getInt();
+        d.energy=b.getFloat();
+        d.held=mc.level.getEntity(b.getInt()) instanceof LivingEntity l ? l : null;
+        d.frisk(b.getInt());
+        d.omega=b.getInt();
+        d.petals=b.getInt();
+        d.friendNext=b.getInt();
+        d.act=b.getInt();
+        d.chain=b.getInt();
+        d.element=b.getInt();
+        d.stop=b.getInt();
+        int flags=b.get();
+        d.infinity=(flags&1)!=0;
+        d.costume=(flags&2)!=0;
+        d.focused=(flags&4)!=0;
+        d.winding=(flags&8)!=0;
+        d.seeking=(flags&16)!=0;
+        for(int i=0;i<6;i++) {
+            d.cooldown[i]=b.getInt();
+            d.cooldownMax[i]=b.getInt();
+        }
+        if (p==mc.player) plain=b.getInt();
+        Animations.transition(p,before,d.activeAbility());
+    }
+    private static boolean edge(int code) {
+        boolean was=keys[code];
+        keys[code]=InputConstants.isKeyDown(code);
+        return keys[code] && !was;
+    }
+    public static boolean claimed(boolean right) {
+        Minecraft mc = Minecraft.getInstance();
+        var p=mc.player;
+        if (p==null || p.isSpectator() || mc.gui.screen()!=null) return false;
+        var d=HeroData.get(p);
+        if (d.hero()==null) return false;
+        if (d.activeAbility()!=null) return d.activeAbility().clicks(right);
+        if (d.held!=null || dev.ascendant.hero.overdrive.Overdrive.rider(p)!=null || d.is(Heroes.CREASE) && d.omega>0) return true;
+        return right && d.hero().logic().rightClicks() && p.getMainHandItem().isEmpty() && p.getOffhandItem().isEmpty()
+            && (!(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit) || hit.getType()==net.minecraft.world.phys.HitResult.Type.MISS || d.flight.airborne());
+    }
+    public static boolean attack() {
+        var mc=Minecraft.getInstance();
+        if (menu || claimed(false)) return true;
+        if (mc.player==null || mc.player.isSpectator() || HeroData.get(mc.player).hero()==null || !mc.player.getMainHandItem().isEmpty()
+            || mc.hitResult!=null && mc.hitResult.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK) return false;
+        Melee.attack(mc.player);
+        return true;
+    }
+    public static void tick(Minecraft mc) {
+        var p=mc.player;
+        if (p!=last) {
+            last=p;
+            menu=false;
+            Melee.reset();
+            LockOn.clear();
+            FloweryMoves.reset();
+            Arrays.fill(pressed,false);
+            Arrays.fill(mouse,false);
+        }
+        if (p==null || Mc264Adapter.active()==null) return;
+        Animations.tick();
+        HeroData d=HeroData.get(p);
+        Hero h=d.hero();
+        boolean free=mc.gui.screen()==null && mc.isWindowActive();
+        if (free && edge('H')) { menu=!menu; cursor=Net.index(h); }
+        if (menu && free) {
+            int step=(edge(262)?1:0)-(edge(263)?1:0)+(edge(264)?4:0)-(edge(265)?4:0);
+            cursor=Math.floorMod(cursor+step,16);
+            if (edge('K') && cursor!=0) Net.send(8,cursor,(plain&(1<<cursor))==0?0:1);
+            if (edge(257)) { Net.send(1,cursor,0); menu=false; }
+        }
+        boolean play=free && !menu && h!=null;
+        if (play && edge('V')) LockOn.toggle(p);
+        if (h!=null) {
+            Melee.tick(p);
+            LockOn.tick(p);
+            LockOn.frame(1);
+            FloweryMoves.tick(p);
+            WeaverMoves.tick(p);
+            KnightMoves.tick(p);
+            FlightControls.afterTick(p);
+            FlightControls.onInput(p);
+            for(int i=0;i<h.keys().length;i++) {
+                int key=h.keys()[i];
+                boolean down=play && key>=0 && InputConstants.isKeyDown(KEYS[key]);
+                if (pressed[i]!=down) Net.send(2,i,down?1:-d.activeTicks-1);
+                pressed[i]=down;
+            }
+            for(int i=0;i<2;i++) {
+                boolean down=play && claimed(i==1) && (i==0?mc.options.keyAttack:mc.options.keyUse).isDown();
+                if (down!=mouse[i]) Net.send(7,i,down?1:0);
+                mouse[i]=down;
+            }
+            if (play && mc.options.keyAttack.isDown()) attack();
+        } else LockOn.clear();
+        byte[] hud=new byte[14];
+        hud[0]=(byte)Net.index(h);
+        hud[1]=(byte)(menu?cursor+1:0);
+        hud[2]=(byte)Math.clamp((int)d.energy,0,100);
+        hud[3]=(byte)(d.activeSlot+1);
+        hud[4]=(byte)((plain&(1<<cursor))==0?1:0);
+        for(int i=0;i<6;i++) hud[5+i]=(byte)Math.clamp(100*d.cooldown[i]/Math.max(1,d.cooldownMax[i]),0,100);
+        hud[11]=(byte)(LockOn.target()==null?0:1);
+        hud[12]=(byte)(d.infinity?1:0);
+        if (d.isActive(dev.ascendant.hero.frisk.FriskAbilities.FIGHT))
+            hud[13]=(byte)(1+Math.clamp((int)(dev.ascendant.hero.frisk.FriskAbilities.bar(d.weapon,d.activeTicks)*100),0,100));
+        Mc264Adapter.active().runtime().pushNetS2c("ascendant:hud",hud,0,hud.length);
+    }
+}

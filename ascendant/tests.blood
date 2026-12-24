@@ -1,0 +1,23 @@
+namespace ascendant
+
+test "roster_and_vitals" {
+    let s: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = marrow.sim_new()
+    let msg: [u8;14] = [1u8,2u8,85u8,1u8,1u8,0u8,50u8,0u8,0u8,0u8,0u8,1u8,0u8,0u8]
+    marrow.sim_push_packet(s,marrow.channel_hash("ascendant:hud"),0u32,msg)
+    provide { marrow.SimHost(s) } {
+        assert on_client_tick()==1u64
+        on_hud_2d()
+    }
+    let count: u64 = std.sync.Shared.with_mutex<marrow.SimState,u64>(s,|mut st: marrow.SimState| -> u64 { st.surfaces.len() })
+    assert count>=18u64
+    msg[1]=0u8
+    marrow.sim_push_packet(s,marrow.channel_hash("ascendant:hud"),0u32,msg)
+    provide { marrow.SimHost(s) } {
+        assert on_client_tick()==1u64
+        on_hud_2d()
+        on_shutdown()
+    }
+    let more: bool = std.sync.Shared.with_mutex<marrow.SimState,bool>(s,|mut st: marrow.SimState| -> bool { st.surfaces.len()>count })
+    assert more
+    marrow.sim_close(move s)
+}

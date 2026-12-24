@@ -1,0 +1,1 @@
+{"providers":[{"type":"reference","id":"minecraft:include/space"},{"type":"ttf","file":"ascendant:rajdhani_bold.ttf","size":11.5,"oversample":8.0,"shift":[0,0.5]},{"type":"reference","id":"minecraft:include/default","filter":{"uniform":false}},{"type":"reference","id":"minecraft:include/unifont"}]}

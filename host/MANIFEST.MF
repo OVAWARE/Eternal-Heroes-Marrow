@@ -1,0 +1,2 @@
+Premain-Class: dev.ascendant.HostAgent
+Class-Path: marrow-agent-core.jar

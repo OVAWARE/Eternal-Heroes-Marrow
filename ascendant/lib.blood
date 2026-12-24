@@ -1,0 +1,114 @@
+namespace ascendant
+
+// The adapter forwards a compact local snapshot on ascendant:hud.
+// Hero, menu cursor (+1), energy, active slot (+1), costume, six cooldown
+// percentages, target lock, Infinity, and Frisk's Fight meter (+1).
+priv struct Hud {
+    data: [u8; 14] = [0u8; 14]
+    age: u32 = 20u32
+}
+
+pub fn on_client_tick() -> u64 needs { marrow.Core, marrow.Net } {
+    let .Some(lease) = marrow.state_claim<Hud>(|| Hud {}) else { return 0u64 }
+    defer marrow.state_release<Hud>(move lease)
+    if lease.value.age < 20u32 { lease.value.age += 1u32 }
+    let buf: [u8; 14] = [0u8; 14]
+    let n: u64 = 0u64
+    while n < 8u64 {
+        let .Some((_, size)) = marrow.Net.recv(marrow.channel_hash("ascendant:hud"), mut buf) else { break }
+        n += 1u64
+        if size == 14u32 && buf[0] <= 15u8 && buf[1] <= 16u8 && buf[2] <= 100u8 {
+            lease.value.data = buf
+            lease.value.age = 0u32
+        }
+    }
+    n
+}
+
+pub fn on_shutdown() needs { marrow.Core } {
+    marrow.state_drop<Hud>()
+}
+
+priv fn box_fill(x: f32, y: f32, w: f32, h: f32, color: u32) needs { marrow.Ui } {
+    marrow.Ui.surface(marrow.rect(x,y,w,h), marrow.SurfaceStyle {
+        mode: marrow.SURF_SOLID_RECT
+        rgba0: color
+        rgba1: color
+        radius_px: 0u8
+        border_half_px: 0u8
+        uv: (0u16,0u16,0u16,0u16)
+        aux: (0u8,0u8,0u8,0u8)
+        flags: 0u8
+    })
+}
+
+priv fn label(key: str, content: str, x: f32, y: f32, color: u32) needs { marrow.Ui } {
+    marrow.Ui.glyph_run(key,content,x,y,0u8,0.85f32,color,marrow.GLYPH_FLAG_SHADOW)
+}
+
+priv fn roster(w: f32,h: f32,choice: u8,suit: bool) needs { marrow.Ui } {
+    let x: f32 = (w-304.0f32)*0.5f32
+    let y: f32 = (h-164.0f32)*0.5f32
+    box_fill(x,y,304.0f32,164.0f32,0x080e1bf5u32)
+    box_fill(x,y,304.0f32,2.0f32,accent(choice))
+    label("title","ETERNAL   /   HEROES",x+8.0f32,y+8.0f32,0xffffffffu32)
+    let i: u8 = 0u8
+    while i < 16u8 {
+        let left: f32 = x+6.0f32+(i%4u8).to_f32()*73.0f32
+        let top: f32 = y+23.0f32+(i/4u8).to_f32()*18.0f32
+        box_fill(left,top,70.0f32,16.0f32,if choice==i {accent(i)} else {0x1d293cffu32})
+        label(name(i),name(i),left+3.0f32,top+4.0f32,if choice==i {0x080e1bffu32} else {accent(i)})
+        i += 1u8
+    }
+    i = 0u8
+    while i < 6u8 {
+        let skill: str = power(choice,i)
+        if skill != "" {
+            label(skill,skill,x+8.0f32+(i%2u8).to_f32()*147.0f32,y+99.0f32+(i/2u8).to_f32()*13.0f32,0xe1eafaffu32)
+        }
+        i += 1u8
+    }
+    label("keys","Arrows  Move    Enter  Select    H  Close",x+8.0f32,y+146.0f32,0xadc5dfffu32)
+    label("suit",if suit {"K  Costume ON"} else {"K  Costume OFF"},x+219.0f32,y+146.0f32,accent(choice))
+}
+
+pub fn on_hud_2d() needs { marrow.Core, marrow.Ui } {
+    if marrow.Ui.gui_screen_open() { return }
+    let .Some(lease) = marrow.state_claim<Hud>(|| Hud {}) else { return }
+    defer marrow.state_release<Hud>(move lease)
+    if lease.value.age >= 20u32 { return }
+    let d: [u8;14] = lease.value.data
+    let (w,h) = marrow.Ui.viewport()
+    if d[1] > 0u8 {
+        roster(w,h,d[1]-1u8,d[4]!=0u8)
+        return
+    }
+    let id: u8 = d[0]
+    if id == 0u8 {
+        label("select","H  Select hero",8.0f32,8.0f32,0xd3e4ffffu32)
+        return
+    }
+    let color: u32 = accent(id)
+    box_fill(6.0f32,6.0f32,140.0f32,102.0f32,0x080e1bddu32)
+    label("current",name(id),11.0f32,10.0f32,color)
+    box_fill(11.0f32,22.0f32,130.0f32,3.0f32,0x435367ffu32)
+    box_fill(11.0f32,22.0f32,d[2].to_f32()*1.3f32,3.0f32,color)
+    let i: u8 = 0u8
+    while i < 6u8 {
+        let skill: str = power(id,i)
+        let top: f32 = 29.0f32+i.to_f32()*13.0f32
+        let cd: u8 = d[5u64+i.to_u64()]
+        if skill != "" {
+            label(skill,skill,11.0f32,top,if d[3]==i+1u8 {color} else if cd>0u8 {0x8895acffu32} else {0xffffffffu32})
+            if cd>0u8 { box_fill(11.0f32,top+9.0f32,cd.to_f32()*1.3f32,1.0f32,color) }
+        }
+        i += 1u8
+    }
+    if d[11]!=0u8 { label("lock","LOCK",w*0.5f32-10.0f32,h*0.5f32+11.0f32,color) }
+    if d[12]!=0u8 { label("infinity","Infinity ON",80.0f32,10.0f32,color) }
+    if d[13]>0u8 {
+        box_fill(w*0.5f32-51.0f32,h*0.65f32,102.0f32,9.0f32,0x090d14ffu32)
+        box_fill(w*0.5f32-5.0f32,h*0.65f32,10.0f32,9.0f32,0x3cd750ffu32)
+        box_fill(w*0.5f32-52.0f32+d[13].to_f32(),h*0.65f32,2.0f32,9.0f32,0xffffffffu32)
+    }
+}

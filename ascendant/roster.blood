@@ -1,0 +1,160 @@
+namespace ascendant
+
+priv fn name(id: u8) -> str {
+    if id == 1u8 { return "PARAGON" }
+    if id == 2u8 { return "LIMITLESS" }
+    if id == 3u8 { return "FLOWERY" }
+    if id == 4u8 { return "OVERDRIVE" }
+    if id == 5u8 { return "MALEVOLENT" }
+    if id == 6u8 { return "ROARING KNIGHT" }
+    if id == 7u8 { return "WEAVER" }
+    if id == 8u8 { return "GLOAM" }
+    if id == 9u8 { return "JEVIL" }
+    if id == 10u8 { return "IRONCLAD" }
+    if id == 11u8 { return "CALDERA" }
+    if id == 12u8 { return "SANS" }
+    if id == 13u8 { return "FRISK" }
+    if id == 14u8 { return "MERIDIAN" }
+    if id == 15u8 { return "CREASE" }
+    "NO HERO"
+}
+
+priv fn accent(id: u8) -> u32 {
+    if id == 1u8 { return 0xffb84affu32 }
+    if id == 2u8 { return 0x5ac8ffffu32 }
+    if id == 3u8 { return 0xffd23affu32 }
+    if id == 4u8 { return 0xffc21effu32 }
+    if id == 5u8 { return 0xe0243affu32 }
+    if id == 6u8 { return 0xe8e4f4ffu32 }
+    if id == 7u8 { return 0xe8283affu32 }
+    if id == 8u8 { return 0x35d6a0ffu32 }
+    if id == 9u8 { return 0xb45cffffu32 }
+    if id == 10u8 { return 0xf2b02effu32 }
+    if id == 11u8 { return 0xff7a22ffu32 }
+    if id == 12u8 { return 0x38d8f0ffu32 }
+    if id == 13u8 { return 0xff3040ffu32 }
+    if id == 14u8 { return 0xff7a5cffu32 }
+    if id == 15u8 { return 0x4fe3dcffu32 }
+    0xacc2dfffu32
+}
+
+priv fn power(id: u8, slot: u8) -> str {
+    if id == 1u8 {
+        if slot == 0u8 { return "Z  Heat Vision" }
+        if slot == 1u8 { return "X  Thunderclap" }
+        if slot == 2u8 { return "C  Meteor Punch" }
+        if slot == 3u8 { return "G  Seize" }
+    }
+    if id == 2u8 {
+        if slot == 0u8 { return "Z  Lapse: Blue" }
+        if slot == 1u8 { return "X  Reversal: Red" }
+        if slot == 2u8 { return "Z+X  Hollow Purple" }
+        if slot == 3u8 { return "C  Infinity" }
+        if slot == 4u8 { return "R  Domain Expansion" }
+    }
+    if id == 3u8 {
+        if slot == 0u8 { return "Z  My Jarona" }
+        if slot == 1u8 { return "X  Thicket of Thorns" }
+        if slot == 2u8 { return "Z+X  Four-Way Jarona" }
+        if slot == 3u8 { return "C  Flower Friends" }
+        if slot == 4u8 { return "G  Honey Kiss" }
+        if slot == 5u8 { return "R  Omega Flowery" }
+    }
+    if id == 4u8 {
+        if slot == 0u8 { return "Z  Lightning Throw" }
+        if slot == 1u8 { return "X  Phase" }
+        if slot == 2u8 { return "Z+X  Cyclone" }
+        if slot == 3u8 { return "C  Blitz" }
+        if slot == 4u8 { return "G  Snatch" }
+        if slot == 5u8 { return "R  Zero Second" }
+    }
+    if id == 5u8 {
+        if slot == 0u8 { return "Z  Dismantle" }
+        if slot == 1u8 { return "X  Cleave" }
+        if slot == 2u8 { return "Z+X  World-Cutting Slash" }
+        if slot == 3u8 { return "C  Fuga" }
+        if slot == 4u8 { return "G  Reverse Cursed Technique" }
+        if slot == 5u8 { return "R  Malevolent Shrine" }
+    }
+    if id == 6u8 {
+        if slot == 0u8 { return "Z  Tracking Swords" }
+        if slot == 1u8 { return "X  Box Splitter" }
+        if slot == 2u8 { return "Z+X  Sword Tunnel" }
+        if slot == 3u8 { return "C  Stars" }
+        if slot == 4u8 { return "G  Telekinesis" }
+        if slot == 5u8 { return "R  The Roaring" }
+    }
+    if id == 7u8 {
+        if slot == 0u8 { return "Z  Tether" }
+        if slot == 1u8 { return "X  Bobbin" }
+        if slot == 2u8 { return "Z+X  Loom Shot" }
+        if slot == 3u8 { return "C  Safety Net" }
+        if slot == 4u8 { return "G  Whirl" }
+        if slot == 5u8 { return "R  Strung Up" }
+    }
+    if id == 8u8 {
+        if slot == 0u8 { return "Z  Hounds" }
+        if slot == 1u8 { return "X  Owl" }
+        if slot == 2u8 { return "Z+X  Gloamwing" }
+        if slot == 3u8 { return "C  Sink" }
+        if slot == 4u8 { return "G  Serpent" }
+        if slot == 5u8 { return "R  Moonless Night" }
+    }
+    if id == 9u8 {
+        if slot == 0u8 { return "Z  Suits" }
+        if slot == 1u8 { return "X  Chaos Bomb" }
+        if slot == 2u8 { return "Z+X  Carousel" }
+        if slot == 3u8 { return "C  Devilsknife" }
+        if slot == 4u8 { return "G  Pirouette" }
+        if slot == 5u8 { return "R  The World Revolving" }
+    }
+    if id == 10u8 {
+        if slot == 0u8 { return "Z  Repulsors" }
+        if slot == 1u8 { return "X  Micro Missiles" }
+        if slot == 2u8 { return "Z+X  Unibeam" }
+        if slot == 3u8 { return "C  Aegis" }
+        if slot == 4u8 { return "G  Arc Blade" }
+        if slot == 5u8 { return "R  Legion" }
+    }
+    if id == 11u8 {
+        if slot == 0u8 { return "Z  Ember Swarm" }
+        if slot == 1u8 { return "X  Vent" }
+        if slot == 2u8 { return "Z+X  Meteor" }
+        if slot == 3u8 { return "C  Inferno" }
+        if slot == 4u8 { return "G  Eruption" }
+        if slot == 5u8 { return "R  Iron Mountain" }
+    }
+    if id == 12u8 {
+        if slot == 0u8 { return "Z  Bones" }
+        if slot == 1u8 { return "X  Gaster Blaster" }
+        if slot == 2u8 { return "Z+X  Crossfire" }
+        if slot == 3u8 { return "C  Shortcut" }
+        if slot == 4u8 { return "G  Blue Soul" }
+        if slot == 5u8 { return "R  Bad Time" }
+    }
+    if id == 13u8 {
+        if slot == 0u8 { return "Z  Fight" }
+        if slot == 1u8 { return "X  Act" }
+        if slot == 2u8 { return "Z+X  Mercy" }
+        if slot == 3u8 { return "C  Save" }
+        if slot == 4u8 { return "G  Item" }
+        if slot == 5u8 { return "R  Hopes and Dreams" }
+    }
+    if id == 14u8 {
+        if slot == 0u8 { return "Z  Zenith Ray" }
+        if slot == 1u8 { return "X  Solstice" }
+        if slot == 2u8 { return "Z+X  High Noon" }
+        if slot == 3u8 { return "C  Shadowburn" }
+        if slot == 4u8 { return "G  Seize" }
+        if slot == 5u8 { return "R  Midnight" }
+    }
+    if id == 15u8 {
+        if slot == 0u8 { return "Z  Wormhole" }
+        if slot == 1u8 { return "X  Fold" }
+        if slot == 2u8 { return "Z+X  Tesseract" }
+        if slot == 3u8 { return "C  Endless Drop" }
+        if slot == 4u8 { return "G  Pocket" }
+        if slot == 5u8 { return "R  Closed World" }
+    }
+    ""
+}
